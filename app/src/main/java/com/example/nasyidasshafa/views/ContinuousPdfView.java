@@ -10,9 +10,7 @@ import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.OverScroller;
 
 import androidx.annotation.NonNull;
@@ -25,7 +23,7 @@ import com.example.nasyidasshafa.R;
 import java.util.ArrayList;
 import java.util.List;
 
-public class ContinuousPdfView extends FrameLayout {
+public class ContinuousPdfView extends ViewGroup {
 
     public interface OnPageChangeListener {
         void onPageChanged(int currentPage, int totalPages);
@@ -35,7 +33,6 @@ public class ContinuousPdfView extends FrameLayout {
         void onTap();
     }
 
-    private LinearLayout pagesContainer;
     private final List<String> imageUrls = new ArrayList<>();
     private int pageCount = 0;
     private int currentPage = 0;
@@ -67,9 +64,9 @@ public class ContinuousPdfView extends FrameLayout {
     }
 
     private void init(Context context) {
-        pagesContainer = new LinearLayout(context);
-        pagesContainer.setOrientation(LinearLayout.VERTICAL);
-        addView(pagesContainer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        // Izinkan child views (halaman 2 dst) digambar di luar koordinat awal viewport saat di-scroll
+        setClipChildren(false);
+        setClipToPadding(false);
 
         scroller = new OverScroller(context);
 
@@ -156,8 +153,14 @@ public class ContinuousPdfView extends FrameLayout {
     }
 
     public void setImages(List<String> urls) {
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child instanceof ImageView) {
+                Glide.with(getContext()).clear(child);
+            }
+        }
+        removeAllViews();
         imageUrls.clear();
-        pagesContainer.removeAllViews();
         if (urls != null) {
             imageUrls.addAll(urls);
         }
@@ -165,29 +168,23 @@ public class ContinuousPdfView extends FrameLayout {
         currentPage = 0;
 
         Context context = getContext();
-        int width = getWidth();
-        int height = getHeight();
-
         for (String url : imageUrls) {
             ImageView imageView = new ImageView(context);
             imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            if (width > 0 && height > 0) {
-                imageView.setLayoutParams(new LinearLayout.LayoutParams(width, height));
-            } else {
-                imageView.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            }
+            addView(imageView);
 
             Glide.with(context)
                     .load(url)
                     .thumbnail(0.15f)
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
                     .placeholder(R.drawable.ic_image_placeholder)
+                    .error(R.drawable.ic_image_placeholder)
                     .into(imageView);
-
-            pagesContainer.addView(imageView);
         }
 
         resetZoom();
+        requestLayout();
+        invalidate();
     }
 
     public void setOnPageChangeListener(OnPageChangeListener listener) {
@@ -281,6 +278,11 @@ public class ContinuousPdfView extends FrameLayout {
     }
 
     @Override
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        return true;
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (pageCount == 0) return super.onTouchEvent(event);
 
@@ -311,23 +313,35 @@ public class ContinuousPdfView extends FrameLayout {
     }
 
     @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int width = MeasureSpec.getSize(widthMeasureSpec);
+        int height = MeasureSpec.getSize(heightMeasureSpec);
+        setMeasuredDimension(width, height);
+
+        int childWidthSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+        int childHeightSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
+        for (int i = 0; i < getChildCount(); i++) {
+            getChildAt(i).measure(childWidthSpec, childHeightSpec);
+        }
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        int width = r - l;
+        int height = b - t;
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            int top = i * height;
+            child.layout(0, top, width, top + height);
+        }
+    }
+
+    @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w > 0 && h > 0) {
-            for (int i = 0; i < pagesContainer.getChildCount(); i++) {
-                View child = pagesContainer.getChildAt(i);
-                ViewGroup.LayoutParams lp = child.getLayoutParams();
-                if (lp.width != w || lp.height != h) {
-                    lp.width = w;
-                    lp.height = h;
-                    child.setLayoutParams(lp);
-                }
-            }
-            // shortcut: sesuaikan offset saat rotasi layar agar pembaca tidak melompat ke halaman lain
-            if (oldh > 0 && oldw > 0) {
-                scrollY = scrollY * ((float) h / oldh);
-                transX = transX * ((float) w / oldw);
-            }
+        if (oldh > 0 && h > 0) {
+            scrollY = scrollY * ((float) h / oldh);
+            transX = transX * ((float) w / oldw);
         }
         clampOffsets();
     }
@@ -335,11 +349,17 @@ public class ContinuousPdfView extends FrameLayout {
     @Override
     protected void dispatchDraw(Canvas canvas) {
         canvas.save();
+        canvas.clipRect(0, 0, getWidth(), getHeight());
         canvas.translate(getWidth() / 2f + transX, -scrollY);
         canvas.scale(scale, scale);
         canvas.translate(-getWidth() / 2f, 0);
 
         super.dispatchDraw(canvas);
         canvas.restore();
+    }
+
+    @Override
+    protected LayoutParams generateDefaultLayoutParams() {
+        return new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
     }
 }
