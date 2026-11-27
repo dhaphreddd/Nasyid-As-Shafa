@@ -10,7 +10,7 @@ android {
     compileSdk = 34 // Menggunakan SDK 34 yang lebih umum dan stabil
 
     defaultConfig {
-        applicationId = "com.example.nasyidasshafa"
+        applicationId = "com.nasyidasshafa.app"
         minSdk = 24
         targetSdk = 34
         versionCode = 1
@@ -50,13 +50,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
-
-    packaging {
-        jniLibs {
-            // Memaksa library native untuk tidak dikompres agar bisa disejajarkan (alignment) dengan benar
-            useLegacyPackaging = true
-        }
-    }
 }
 
 dependencies {
@@ -80,6 +73,7 @@ dependencies {
 
     // ViewPager2
     implementation("androidx.viewpager2:viewpager2:1.1.0")
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 
     // PhotoView untuk zoom gambar
     implementation("com.github.chrisbanes:PhotoView:2.3.0")
@@ -88,7 +82,7 @@ dependencies {
     implementation("com.github.bumptech.glide:glide:4.16.0")
 
     // Cloudinary
-    implementation("com.cloudinary:cloudinary-android:2.4.0")
+    implementation("com.cloudinary:cloudinary-android:2.5.0")
 
     implementation("jp.wasabeef:glide-transformations:4.3.0")
 
