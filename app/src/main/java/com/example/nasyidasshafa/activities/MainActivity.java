@@ -12,9 +12,11 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SearchView;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.example.nasyidasshafa.R;
 import com.example.nasyidasshafa.adapters.NasyidAdapter;
@@ -31,7 +33,8 @@ public class MainActivity extends AppCompatActivity {
     private NasyidAdapter adapter;
     private FloatingActionButton fabAdd;
     private ProgressBar progressBar;
-    private TextView textEmptyState;
+    private SwipeRefreshLayout swipeRefreshLayout;
+    private View layoutEmptyState;
     private FirebaseAuth mAuth;
     private Menu menu; // Menyimpan referensi menu untuk update visibilitas
 
@@ -48,9 +51,25 @@ public class MainActivity extends AppCompatActivity {
 
         // UI Initialization
         progressBar = findViewById(R.id.progressBar);
-        textEmptyState = findViewById(R.id.textEmptyState);
+        swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout);
+        layoutEmptyState = findViewById(R.id.layoutEmptyState);
         fabAdd = findViewById(R.id.fabAddNasyid);
         RecyclerView recyclerView = findViewById(R.id.recyclerViewNasyid);
+
+        swipeRefreshLayout.setColorSchemeColors(
+                ContextCompat.getColor(this, R.color.gold_secondary),
+                ContextCompat.getColor(this, R.color.gold_accent)
+        );
+
+        swipeRefreshLayout.setOnRefreshListener(() -> {
+            viewModel.refreshData();
+            // Matikan refresh spinner setelah waktu singkat karena Firestore listener real-time
+            swipeRefreshLayout.postDelayed(() -> {
+                if (swipeRefreshLayout.isRefreshing()) {
+                    swipeRefreshLayout.setRefreshing(false);
+                }
+            }, 800);
+        });
 
         adapter = new NasyidAdapter(this, new ArrayList<>());
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
@@ -66,16 +85,18 @@ public class MainActivity extends AppCompatActivity {
         progressBar.setVisibility(View.VISIBLE);
         viewModel.getNasyidList().observe(this, list -> {
             progressBar.setVisibility(View.GONE);
+            swipeRefreshLayout.setRefreshing(false);
+
             if (list != null) {
                 adapter.updateNasyidList(list);
-                
+
                 // Menampilkan total nasyid di subtitle Toolbar
                 if (getSupportActionBar() != null) {
                     getSupportActionBar().setSubtitle("Total: " + list.size() + " Nasyid");
                 }
 
-                // POIN 3: Teks muncul jika list kosong
-                textEmptyState.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
+                // Teks muncul jika list kosong
+                layoutEmptyState.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
             }
         });
     }

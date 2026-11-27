@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -14,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/colorPrimary"
-        app:elevation="4dp">
+        app:elevation="2dp">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
@@ -24,7 +23,7 @@
             app:title="Koleksi Nasyid"
             app:titleTextColor="?attr/colorSecondary"
             app:subtitle="Nasyid As-Shafa"
-            app:subtitleTextColor="?colorSecondary" />
+            app:subtitleTextColor="?attr/colorSecondary" />
 
     </com.google.android.material.appbar.AppBarLayout>
 
@@ -34,18 +33,24 @@
         android:layout_height="match_parent"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerViewNasyid"
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/swipeRefreshLayout"
             android:layout_width="0dp"
             android:layout_height="0dp"
-            android:clipToPadding="false"
-            android:paddingHorizontal="8dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="80dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent" />
+            app:layout_constraintTop_toTopOf="parent">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerViewNasyid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingTop="8dp"
+                android:paddingBottom="84dp" />
+
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
         <!-- Empty State with better design -->
         <LinearLayout
@@ -64,8 +69,8 @@
             <ImageView
                 android:layout_width="80dp"
                 android:layout_height="80dp"
-                android:src="@android:drawable/ic_menu_recent_history"
-                android:tint="?attr/colorOnSurfaceVariant"
+                android:src="@drawable/ic_image_placeholder"
+                app:tint="?attr/colorOnSurfaceVariant"
                 android:alpha="0.6" />
 
             <TextView
@@ -73,7 +78,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Belum ada nasyid"
+                android:text="Belum ada koleksi nasyid"
                 android:textColor="?attr/colorOnBackground"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -82,7 +87,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Tambahkan nasyid pertama Anda"
+                android:text="Tarik ke bawah untuk memuat ulang daftar"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="14sp" />
 
@@ -94,7 +99,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_margin="16dp"
-            android:indeterminateTint="?attr/colorPrimary"
+            android:indeterminateTint="?attr/colorSecondary"
             android:visibility="gone"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
@@ -110,11 +115,11 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_margin="20dp"
-        android:src="@android:drawable/ic_input_add"
+        android:src="@drawable/ic_add"
         android:contentDescription="Tambah Nasyid Baru"
         app:backgroundTint="@color/gold_accent"
         app:tint="@color/black"
-        app:elevation="8dp"
+        app:elevation="6dp"
         android:visibility="gone"
         tools:visibility="visible" />
 

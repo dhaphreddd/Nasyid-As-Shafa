@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_toggle_orientation"
+        android:icon="@drawable/ic_swap_vert"
+        android:title="Mode Gulir (Vertikal / Horisontal)"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_detail_whatsapp"
+        android:icon="@drawable/ic_whatsapp"
+        android:title="Kirim ke WhatsApp"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_detail_share"
+        android:icon="@drawable/ic_share"
+        android:title="Bagikan / Ekspor"
+        app:showAsAction="always" />
+
+    <item
+        android:id="@+id/action_detail_save"
+        android:icon="@drawable/ic_download"
+        android:title="Simpan ke Perangkat"
+        app:showAsAction="ifRoom" />
+
+</menu>

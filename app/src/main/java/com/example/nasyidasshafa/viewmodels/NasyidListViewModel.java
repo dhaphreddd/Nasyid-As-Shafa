@@ -22,4 +22,10 @@ public class NasyidListViewModel extends ViewModel {
     public void refreshData() {
         nasyidRepository.fetchNasyidData();
     }
+
+    @Override
+    protected void onCleared() {
+        super.onCleared();
+        nasyidRepository.cleanup();
+    }
 }

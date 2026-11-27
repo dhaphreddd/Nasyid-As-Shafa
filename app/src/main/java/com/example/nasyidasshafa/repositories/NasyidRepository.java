@@ -8,6 +8,7 @@ import androidx.lifecycle.MutableLiveData;
 import com.example.nasyidasshafa.models.Nasyid;
 import com.google.firebase.firestore.CollectionReference;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.Query;
 import com.google.firebase.firestore.QueryDocumentSnapshot;
 
@@ -19,6 +20,7 @@ public class NasyidRepository {
     private static final String TAG = "NasyidRepository";
     private final CollectionReference nasyidCollection = FirebaseFirestore.getInstance().collection("nasyid");
     private final MutableLiveData<List<Nasyid>> nasyidListLiveData = new MutableLiveData<>();
+    private ListenerRegistration listenerRegistration;
 
     public NasyidRepository() {
         // Panggil listener saat repository dibuat
@@ -30,8 +32,11 @@ public class NasyidRepository {
     }
 
     private void listenForNasyidChanges() {
+        if (listenerRegistration != null) {
+            listenerRegistration.remove();
+        }
         // Menggunakan addSnapshotListener untuk pembaruan real-time
-        nasyidCollection.orderBy("judul", Query.Direction.ASCENDING)
+        listenerRegistration = nasyidCollection.orderBy("judul", Query.Direction.ASCENDING)
                 .addSnapshotListener((queryDocumentSnapshots, e) -> {
                     if (e != null) {
                         // Jika ada error saat mendengarkan
@@ -54,10 +59,28 @@ public class NasyidRepository {
                 });
     }
 
-    // Metode fetchNasyidData() tidak lagi dibutuhkan karena kita sudah menggunakan listener real-time,
-    // tapi kita biarkan saja agar tidak menyebabkan error di ViewModel.
+    // Mengambil data manual dari Firestore saat refresh
     public void fetchNasyidData() {
-        // Metode ini sengaja dikosongkan. Semua logika sudah pindah ke listener.
-        Log.d(TAG, "refreshData() dipanggil, tetapi pembaruan ditangani oleh listener.");
+        nasyidCollection.orderBy("judul", Query.Direction.ASCENDING).get()
+                .addOnSuccessListener(queryDocumentSnapshots -> {
+                    if (queryDocumentSnapshots != null) {
+                        List<Nasyid> nasyidList = new ArrayList<>();
+                        for (QueryDocumentSnapshot document : queryDocumentSnapshots) {
+                            Nasyid nasyid = document.toObject(Nasyid.class);
+                            nasyid.setId(document.getId());
+                            nasyidList.add(nasyid);
+                        }
+                        nasyidListLiveData.setValue(nasyidList);
+                        Log.d(TAG, "Manual refresh selesai. Jumlah: " + nasyidList.size());
+                    }
+                })
+                .addOnFailureListener(e -> Log.e(TAG, "Manual refresh gagal", e));
+    }
+
+    public void cleanup() {
+        if (listenerRegistration != null) {
+            listenerRegistration.remove();
+            listenerRegistration = null;
+        }
     }
 }

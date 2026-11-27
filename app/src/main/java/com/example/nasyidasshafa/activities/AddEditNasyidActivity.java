@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
 import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
@@ -27,17 +28,20 @@ import com.cloudinary.android.callback.ErrorInfo;
 import com.cloudinary.android.callback.UploadCallback;
 import com.example.nasyidasshafa.R;
 import com.example.nasyidasshafa.adapters.ImagePreviewAdapter;
+import com.example.nasyidasshafa.utils.CloudinaryHelper;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.google.firebase.firestore.FirebaseFirestore;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class AddEditNasyidActivity extends AppCompatActivity {
@@ -52,6 +56,7 @@ public class AddEditNasyidActivity extends AppCompatActivity {
     private ProgressBar progressBar;
     private TextView textEmpty;
     private List<Object> imageList = new ArrayList<>();
+    private List<String> deletedUrls = new ArrayList<>();
     private ImagePreviewAdapter adapter;
     private ActivityResultLauncher<Intent> imagePickerLauncher;
     private FirebaseFirestore db;
@@ -136,6 +141,9 @@ public class AddEditNasyidActivity extends AppCompatActivity {
                     textEmpty.setVisibility(imageList.isEmpty() ? View.VISIBLE : View.GONE);
                 }
             }
+        }).addOnFailureListener(e -> {
+            setLoading(false);
+            Toast.makeText(this, "Gagal memuat data: " + e.getMessage(), Toast.LENGTH_SHORT).show();
         });
     }
 
@@ -158,38 +166,126 @@ public class AddEditNasyidActivity extends AppCompatActivity {
         else uploadNewImagesAndSave(judul, newUris, existingUrls);
     }
 
-    private void uploadNewImagesAndSave(String judul, List<Uri> uris, List<String> existingUrls) {
-        List<String> allUrls = new ArrayList<>(existingUrls);
-        AtomicInteger uploadCounter = new AtomicInteger(uris.size());
+    private byte[] compressImage(Uri uri) throws Exception {
+        // 1. Ambil dimensi file terlebih dahulu tanpa memuat bitmap ke memori (cegah OutOfMemory)
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        try (InputStream is = getContentResolver().openInputStream(uri)) {
+            BitmapFactory.decodeStream(is, null, options);
+        }
 
-        for (Uri uri : uris) {
-            try {
-                // KOMPRESI GAMBAR
-                InputStream is = getContentResolver().openInputStream(uri);
-                Bitmap bitmap = BitmapFactory.decodeStream(is);
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 70, bos);
-                byte[] data = bos.toByteArray();
+        int targetWidth = 1280;
+        int inSampleSize = 1;
+        while ((options.outWidth / inSampleSize) > targetWidth * 2) {
+            inSampleSize *= 2;
+        }
 
-                MediaManager.get().upload(data)
-                        .unsigned("unsigned_upload_preset") // GANTI DENGAN PRESET ANDA
-                        .callback(new UploadCallback() {
-                            @Override
-                            public void onSuccess(String requestId, Map resultData) {
-                                allUrls.add((String) resultData.get("secure_url"));
-                                if (uploadCounter.decrementAndGet() == 0) saveToFirestore(judul, allUrls);
-                            }
-                            @Override public void onError(String requestId, ErrorInfo error) {
-                                if (uploadCounter.decrementAndGet() == 0) saveToFirestore(judul, allUrls);
-                            }
-                            @Override public void onStart(String requestId) {}
-                            @Override public void onProgress(String requestId, long b, long t) {}
-                            @Override public void onReschedule(String requestId, ErrorInfo e) {}
-                        }).dispatch();
-            } catch (Exception e) {
-                if (uploadCounter.decrementAndGet() == 0) saveToFirestore(judul, allUrls);
+        // 2. Decode bitmap sesuai sample size (alokasi memori jauh lebih kecil)
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = inSampleSize;
+        Bitmap sampledBitmap;
+        try (InputStream is = getContentResolver().openInputStream(uri)) {
+            sampledBitmap = BitmapFactory.decodeStream(is, null, options);
+        }
+        if (sampledBitmap == null) throw new IOException("Gagal membaca gambar dari galeri");
+
+        // 3. Scaling presisi ke lebar maksimum 1280px
+        Bitmap finalBitmap = sampledBitmap;
+        if (sampledBitmap.getWidth() > targetWidth) {
+            float ratio = (float) sampledBitmap.getHeight() / (float) sampledBitmap.getWidth();
+            int newHeight = (int) (targetWidth * ratio);
+            finalBitmap = Bitmap.createScaledBitmap(sampledBitmap, targetWidth, newHeight, true);
+            if (finalBitmap != sampledBitmap) {
+                sampledBitmap.recycle();
             }
         }
+
+        // shortcut: perbaiki rotasi EXIF foto kamera agar tidak miring saat diunggah
+        try (InputStream is = getContentResolver().openInputStream(uri)) {
+            if (is != null) {
+                android.media.ExifInterface exif = new android.media.ExifInterface(is);
+                int orientation = exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL);
+                int rotation = 0;
+                if (orientation == android.media.ExifInterface.ORIENTATION_ROTATE_90) rotation = 90;
+                else if (orientation == android.media.ExifInterface.ORIENTATION_ROTATE_180) rotation = 180;
+                else if (orientation == android.media.ExifInterface.ORIENTATION_ROTATE_270) rotation = 270;
+
+                if (rotation != 0) {
+                    Matrix matrix = new Matrix();
+                    matrix.postRotate(rotation);
+                    Bitmap rotated = Bitmap.createBitmap(finalBitmap, 0, 0, finalBitmap.getWidth(), finalBitmap.getHeight(), matrix, true);
+                    if (rotated != finalBitmap) {
+                        finalBitmap.recycle();
+                        finalBitmap = rotated;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // 4. Kompresi kualitas JPEG 70%
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        finalBitmap.compress(Bitmap.CompressFormat.JPEG, 70, bos);
+        finalBitmap.recycle();
+        return bos.toByteArray();
+    }
+
+    private void uploadNewImagesAndSave(String judul, List<Uri> uris, List<String> existingUrls) {
+        List<String> allUrls = Collections.synchronizedList(new ArrayList<>(existingUrls));
+        List<String> newlyUploadedUrls = Collections.synchronizedList(new ArrayList<>());
+        AtomicInteger uploadCounter = new AtomicInteger(uris.size());
+        AtomicBoolean hasError = new AtomicBoolean(false);
+
+        // shortcut: background thread untuk decoding dan kompresi agar UI tetap lancar
+        new Thread(() -> {
+            for (Uri uri : uris) {
+                try {
+                    byte[] data = compressImage(uri);
+
+                    MediaManager.get().upload(data)
+                            .unsigned("unsigned_upload_preset")
+                            .callback(new UploadCallback() {
+                                @Override
+                                public void onSuccess(String requestId, Map resultData) {
+                                    String secureUrl = (String) resultData.get("secure_url");
+                                    allUrls.add(secureUrl);
+                                    newlyUploadedUrls.add(secureUrl);
+                                    if (uploadCounter.decrementAndGet() == 0) {
+                                        if (!hasError.get()) {
+                                            runOnUiThread(() -> saveToFirestore(judul, allUrls));
+                                        }
+                                    }
+                                }
+
+                                @Override
+                                public void onError(String requestId, ErrorInfo error) {
+                                    Log.e(TAG, "Upload error: " + error.getDescription());
+                                    if (hasError.compareAndSet(false, true)) {
+                                        CloudinaryHelper.deleteImagesAsync(newlyUploadedUrls);
+                                        runOnUiThread(() -> {
+                                            setLoading(false);
+                                            Toast.makeText(AddEditNasyidActivity.this, "Gagal upload gambar: " + error.getDescription(), Toast.LENGTH_LONG).show();
+                                        });
+                                    }
+                                    uploadCounter.decrementAndGet();
+                                }
+
+                                @Override public void onStart(String requestId) {}
+                                @Override public void onProgress(String requestId, long b, long t) {}
+                                @Override public void onReschedule(String requestId, ErrorInfo e) {}
+                            }).dispatch();
+                } catch (Exception e) {
+                    Log.e(TAG, "Process error: " + e.getMessage(), e);
+                    if (hasError.compareAndSet(false, true)) {
+                        CloudinaryHelper.deleteImagesAsync(newlyUploadedUrls);
+                        runOnUiThread(() -> {
+                            setLoading(false);
+                            Toast.makeText(AddEditNasyidActivity.this, "Gagal memproses gambar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                        });
+                    }
+                    uploadCounter.decrementAndGet();
+                }
+            }
+        }).start();
     }
 
     private void saveToFirestore(String judul, List<String> urls) {
@@ -199,17 +295,31 @@ public class AddEditNasyidActivity extends AppCompatActivity {
 
         if (isEditMode) {
             db.collection("nasyid").document(nasyidId).update(data)
-                    .addOnSuccessListener(a -> finish());
+                    .addOnSuccessListener(a -> {
+                        CloudinaryHelper.deleteImagesAsync(deletedUrls);
+                        finish();
+                    })
+                    .addOnFailureListener(e -> {
+                        setLoading(false);
+                        Toast.makeText(this, "Gagal memperbarui data: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    });
         } else {
             db.collection("nasyid").add(data)
-                    .addOnSuccessListener(a -> finish());
+                    .addOnSuccessListener(a -> finish())
+                    .addOnFailureListener(e -> {
+                        setLoading(false);
+                        Toast.makeText(this, "Gagal menyimpan data: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    });
         }
     }
 
     private void setupRecyclerView() {
         adapter = new ImagePreviewAdapter(imageList);
         adapter.setOnItemDeleteListener(pos -> {
-            imageList.remove(pos);
+            Object removed = imageList.remove(pos);
+            if (removed instanceof String) {
+                deletedUrls.add((String) removed);
+            }
             adapter.notifyItemRemoved(pos);
             textEmpty.setVisibility(imageList.isEmpty() ? View.VISIBLE : View.GONE);
         });

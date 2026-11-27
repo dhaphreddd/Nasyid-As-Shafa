@@ -15,13 +15,17 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.example.nasyidasshafa.R;
 import com.example.nasyidasshafa.activities.AddEditNasyidActivity;
 import com.example.nasyidasshafa.activities.DetailNasyidActivity;
+import com.example.nasyidasshafa.dialogs.ExportBottomSheetDialogFragment;
 import com.example.nasyidasshafa.models.Nasyid;
+import com.example.nasyidasshafa.utils.CloudinaryHelper;
 import com.google.firebase.firestore.FirebaseFirestore;
 
 import java.util.ArrayList;
@@ -80,13 +84,13 @@ public class NasyidAdapter extends RecyclerView.Adapter<NasyidAdapter.NasyidView
             @Override
             protected FilterResults performFiltering(CharSequence constraint) {
                 List<Nasyid> filtered = new ArrayList<>();
-                String pattern = constraint.toString().toLowerCase().trim();
+                String pattern = constraint != null ? constraint.toString().toLowerCase().trim() : "";
 
                 if (pattern.isEmpty()) {
                     filtered.addAll(listAsli);
                 } else {
                     for (Nasyid item : listAsli) {
-                        if (item.getJudul().toLowerCase().contains(pattern)) {
+                        if (item != null && item.getJudul() != null && item.getJudul().toLowerCase().contains(pattern)) {
                             filtered.add(item);
                         }
                     }
@@ -108,6 +112,9 @@ public class NasyidAdapter extends RecyclerView.Adapter<NasyidAdapter.NasyidView
     class NasyidViewHolder extends RecyclerView.ViewHolder {
         TextView judul;
         ImageView preview;
+        View layoutPlaceholder;
+        TextView badgePageCount;
+        ImageView buttonQuickShareItem;
         Button btnUpdate;
         Button btnDelete;
         LinearLayout layoutActions;
@@ -116,6 +123,9 @@ public class NasyidAdapter extends RecyclerView.Adapter<NasyidAdapter.NasyidView
             super(v);
             judul = v.findViewById(R.id.textViewJudulNasyid);
             preview = v.findViewById(R.id.imagePreview);
+            layoutPlaceholder = v.findViewById(R.id.layoutImagePlaceholder);
+            badgePageCount = v.findViewById(R.id.badgePageCount);
+            buttonQuickShareItem = v.findViewById(R.id.buttonQuickShareItem);
             btnUpdate = v.findViewById(R.id.buttonUpdate);
             btnDelete = v.findViewById(R.id.buttonDelete);
             layoutActions = v.findViewById(R.id.layoutActions);
@@ -124,18 +134,43 @@ public class NasyidAdapter extends RecyclerView.Adapter<NasyidAdapter.NasyidView
         void bind(Nasyid n) {
             judul.setText(n.getJudul());
 
-            // --- TAMPILKAN GAMBAR PREVIEW ---
-            if (n.getImages() != null && !n.getImages().isEmpty()) {
+            List<String> images = n.getImages();
+            int imageCount = images != null ? images.size() : 0;
+
+            // --- TAMPILKAN GAMBAR PREVIEW & BADGE HALAMAN ---
+            if (imageCount > 0) {
+                preview.setVisibility(View.VISIBLE);
+                layoutPlaceholder.setVisibility(View.GONE);
+                badgePageCount.setVisibility(View.VISIBLE);
+                badgePageCount.setText(imageCount + " Halaman");
+
                 Glide.with(context)
-                        .load(n.getImages().get(0))
-                        // Mengembalikan ke ukuran semula (1000x500)
+                        .load(images.get(0))
+                        .thumbnail(0.15f)
+                        .diskCacheStrategy(DiskCacheStrategy.ALL)
                         .transform(new CropTransformation(1000, 500, CropTransformation.CropType.TOP))
                         .placeholder(R.drawable.ic_image_placeholder)
                         .into(preview);
-                preview.setVisibility(View.VISIBLE);
             } else {
                 preview.setVisibility(View.GONE);
+                layoutPlaceholder.setVisibility(View.VISIBLE);
+                badgePageCount.setVisibility(View.GONE);
             }
+
+            // Quick Share Button listener
+            buttonQuickShareItem.setOnClickListener(v -> {
+                if (imageCount > 0 && context instanceof AppCompatActivity) {
+                    AppCompatActivity activity = (AppCompatActivity) context;
+                    ExportBottomSheetDialogFragment sheet = ExportBottomSheetDialogFragment.newInstance(
+                            n.getJudul(),
+                            new ArrayList<>(images),
+                            0
+                    );
+                    sheet.show(activity.getSupportFragmentManager(), ExportBottomSheetDialogFragment.TAG);
+                } else {
+                    Toast.makeText(context, "Tidak ada gambar nasyid untuk dibagikan", Toast.LENGTH_SHORT).show();
+                }
+            });
 
             // --- VISIBILITAS ADMIN ---
             layoutActions.setVisibility(isAdmin ? View.VISIBLE : View.GONE);
@@ -144,11 +179,13 @@ public class NasyidAdapter extends RecyclerView.Adapter<NasyidAdapter.NasyidView
 
             // --- LISTENER KLIK ---
 
-            // Klik item (Ke Detail)
+            // Klik item (Ke Detail / Mode Baca)
             itemView.setOnClickListener(v -> {
                 Intent i = new Intent(context, DetailNasyidActivity.class);
                 i.putExtra("NASYID_JUDUL", n.getJudul());
-                i.putStringArrayListExtra("NASYID_IMAGES", new ArrayList<>(n.getImages()));
+                if (images != null) {
+                    i.putStringArrayListExtra("NASYID_IMAGES", new ArrayList<>(images));
+                }
                 context.startActivity(i);
             });
 
@@ -167,10 +204,13 @@ public class NasyidAdapter extends RecyclerView.Adapter<NasyidAdapter.NasyidView
                         .setMessage("Apakah Anda yakin ingin menghapus '" + n.getJudul() + "'?")
                         .setPositiveButton("Hapus", (d, w) -> {
                             FirebaseFirestore.getInstance().collection("nasyid")
-                                    .document(n.getId())
-                                    .delete()
-                                    .addOnSuccessListener(aVoid -> Toast.makeText(context, "Berhasil dihapus", Toast.LENGTH_SHORT).show())
-                                    .addOnFailureListener(e -> Toast.makeText(context, "Gagal menghapus", Toast.LENGTH_SHORT).show());
+                                     .document(n.getId())
+                                     .delete()
+                                     .addOnSuccessListener(aVoid -> {
+                                         CloudinaryHelper.deleteImagesAsync(n.getImages());
+                                         Toast.makeText(context, "Berhasil dihapus", Toast.LENGTH_SHORT).show();
+                                     })
+                                     .addOnFailureListener(e -> Toast.makeText(context, "Gagal menghapus", Toast.LENGTH_SHORT).show());
                         })
                         .setNegativeButton("Batal", null)
                         .show();

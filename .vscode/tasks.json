@@ -1,0 +1,29 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Run App on Connected Device",
+            "type": "shell",
+            "command": ".\\gradlew installDebug && & \"$env:LOCALAPPDATA\\Android\\Sdk\\platform-tools\\adb.exe\" shell am start -n com.nasyidasshafa.app/com.example.nasyidasshafa.activities.MainActivity",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Build Debug APK",
+            "type": "shell",
+            "command": ".\\gradlew assembleDebug",
+            "problemMatcher": []
+        },
+        {
+            "label": "Start Android Emulator",
+            "type": "shell",
+            "command": "& \"$env:LOCALAPPDATA\\Android\\Sdk\\emulator\\emulator.exe\" -avd Medium_Phone",
+            "isBackground": true,
+            "problemMatcher": []
+        }
+    ]
+}
+
